@@ -35,34 +35,37 @@ Adds randomness to the backoff interval to spread out simultaneous retries from 
 
 ## Implementation
 
-### `@withRetry` Decorator
+### `retry` — `src/retry.ts`
 
-A TypeScript decorator for async functions that encapsulates retry + backoff + jitter logic declaratively.
+Basic retry with no delay. Retries immediately up to `maxRetries` times.
 
 ```ts
-class PaymentService {
-  @withRetry({
-    maxAttempts: 4,
-    backoff: 'exponential',
-    jitter: true,
-    retryOn: [503, 429],
-  })
-  async charge(amount: number): Promise<Receipt> {
-    // HTTP call to payment gateway
-  }
-}
+const result = retry<number, string>(1_000, invokeBuyService);
+
+result(0.999).then(console.log).catch(console.error);
 ```
 
-### Options
+### `retryWithBackoff` — `src/retry-with-backoff.ts`
+
+Retry with exponential backoff. Waits `minDelay * factor^attempt` ms between attempts, capped at `maxDelay`.
+
+```ts
+const result = retryWithBackoff<number, string>(
+  { maxRetries: 10, minDelay: 100, maxDelay: 1_000, factor: 2 },
+  invokeBuyService
+);
+
+result(0.5).then(console.log).catch(console.error);
+```
+
+### `ConfigArgs`
 
 | Option | Type | Description |
 |---|---|---|
-| `maxAttempts` | `number` | Maximum number of attempts |
-| `backoff` | `'fixed' \| 'linear' \| 'exponential'` | Backoff strategy |
-| `baseDelay` | `number` | Base delay in ms (default: `500`) |
-| `maxDelay` | `number` | Max delay cap in ms (default: `30000`) |
-| `jitter` | `boolean` | Enable jitter (default: `false`) |
-| `retryOn` | `number[] \| ((err) => boolean)` | Which errors trigger a retry |
+| `maxRetries` | `number` | Maximum number of retry attempts |
+| `minDelay` | `number` | Base delay in ms |
+| `maxDelay` | `number` | Max delay cap in ms |
+| `factor` | `number` | Exponential growth factor |
 
 ---
 
