@@ -37,3 +37,5 @@ const invokeBuyServiceWithResult = retry<number, string>(
 );
 
 invokeBuyServiceWithResult(0.999).then(console.log).catch(console.error);
+
+export { retry };
