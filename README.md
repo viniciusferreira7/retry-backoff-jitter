@@ -58,6 +58,19 @@ const result = retryWithBackoff<number, string>(
 result(0.5).then(console.log).catch(console.error);
 ```
 
+### `retryWithBackoffJitter` — `src/retry-with-backoff-jitter.ts`
+
+Retry with exponential backoff and optional jitter. When `jitter: true`, applies **full jitter** — the delay becomes a random value in `[0, backoff]` instead of the fixed exponential value — spreading retries across concurrent clients.
+
+```ts
+const result = retryWithBackoffJitter<number, string>(
+  { maxRetries: 10, minDelay: 100, maxDelay: 1_000, factor: 2, jitter: true },
+  invokeBuyService
+);
+
+result(0.5).then(console.log).catch(console.error);
+```
+
 ### `ConfigArgs`
 
 | Option | Type | Description |
@@ -66,6 +79,7 @@ result(0.5).then(console.log).catch(console.error);
 | `minDelay` | `number` | Base delay in ms |
 | `maxDelay` | `number` | Max delay cap in ms |
 | `factor` | `number` | Exponential growth factor |
+| `jitter` | `boolean` | Whether to add random jitter to the backoff delay (`retryWithBackoffJitter` only) |
 
 ---
 
