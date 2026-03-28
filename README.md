@@ -64,7 +64,16 @@ Retry with exponential backoff and optional jitter. When `jitter: true`, applies
 
 ```ts
 const result = retryWithBackoffJitter<number, string>(
-  { maxRetries: 10, minDelay: 100, maxDelay: 1_000, factor: 2, jitter: true },
+  {
+    maxRetries: 10,
+    minDelay: 10,
+    maxDelay: 1_000,
+    factor: 2,
+    jitter: true,
+    isTransientError(error) {
+      return isTransientStatus(error.code);
+    },
+  },
   invokeBuyService
 );
 
@@ -80,6 +89,7 @@ result(0.5).then(console.log).catch(console.error);
 | `maxDelay` | `number` | Max delay cap in ms |
 | `factor` | `number` | Exponential growth factor |
 | `jitter` | `boolean` | Whether to add random jitter to the backoff delay (`retryWithBackoffJitter` only) |
+| `isTransientError` | `(error: AppError) => boolean` | Predicate that classifies an error as retryable. Defaults to always `true` (`retryWithBackoffJitter` only) |
 
 ---
 
