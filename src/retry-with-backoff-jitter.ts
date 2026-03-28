@@ -13,20 +13,53 @@ interface ConfigArgs {
   factor: number;
   /** Whether to add random jitter to the backoff delay. */
   jitter: boolean;
+  /** Predicate that classifies an error as transient (retryable). Defaults to always `true`. */
+  isTransientError: (error: AppError) => boolean;
 }
+
+/** Custom error class that carries an HTTP status code. */
+class AppError extends Error {
+  code: number;
+
+  constructor(code: number, message: string) {
+    super(message);
+    this.code = code;
+  }
+}
+
+/**
+ * Creates an `AppError` from a code and message.
+ * @param code - HTTP status code.
+ * @param message - Error message.
+ * @returns A new `AppError` instance.
+ */
+const createError = ({
+  code,
+  message,
+}: {
+  code: number;
+  message: string;
+}): AppError => {
+  const error = new AppError(code, message);
+
+  return error;
+};
 
 /**
  * Simulates an action that fails based on a probability threshold.
  * @param percent - Failure probability between 0 and 1.
  * @returns A resolved Promise on success, or a rejected Promise on failure.
  */
-const failWhen = (percent: number) => {
+const failWhen = (percent: number): Promise<string> => {
   console.log(`I have ${percent * 100}% to fail`);
 
   return Math.random() < percent
-    ? Promise.reject(new Error('It fall'))
+    ? Promise.reject(createError({ code: 504, message: 'Gateway timeout' }))
     : Promise.resolve('It works');
 };
+
+/** Fallback transient error handler that treats every error as retryable. */
+const defaultTransientErrorHandler = (_error: unknown) => true;
 
 /**
  * Returns a Promise that resolves after a given number of milliseconds.
@@ -37,12 +70,18 @@ const delay = (time: number) =>
 
 /**
  * Determines whether retrying should stop.
- * @param maxRetries - Maximum number of allowed retries.
+ * @param config - Retry configuration, including the transient error predicate.
  * @param attempt - Current attempt number (0-indexed).
- * @returns `true` if no more retries should be made.
+ * @param error - The error thrown by the last attempt.
+ * @returns `true` if the error is non-transient or the retry limit has been reached.
  */
-const shouldHalt = (maxRetries: number, attempt: number): boolean =>
-  attempt >= maxRetries;
+const shouldHalt = (
+  { isTransientError = defaultTransientErrorHandler, ...config }: ConfigArgs,
+  attempt: number,
+  error: AppError
+): boolean => {
+  return !isTransientError(error) || attempt >= config.maxRetries;
+};
 
 /**
  * Returns a random integer between `min` and `max` (inclusive).
@@ -86,14 +125,14 @@ const calculateBackoff = (config: ConfigArgs, attempt: number): number => {
  * @param attempt - Current attempt number (0-indexed).
  * @returns A Promise that resolves with the action result or rejects after exhausting retries.
  */
-const invokeAction = async <Args, Result>(
+const invokeAction = async <FunctionArgs, Result>(
   config: ConfigArgs,
-  action: ActionFn<Args, Result>,
-  args: Args,
+  action: ActionFn<FunctionArgs, Result>,
+  args: FunctionArgs,
   attempt: number
 ): Promise<Result> => {
   return await action(args).catch((err) => {
-    return shouldHalt(config.maxRetries, attempt)
+    return shouldHalt(config, attempt, err)
       ? Promise.reject(err)
       : delay(calculateBackoff(config, attempt)).then(() =>
           invokeAction(config, action, args, attempt + 1)
@@ -108,14 +147,46 @@ const invokeAction = async <Args, Result>(
  * @returns A function that accepts action arguments and retries with backoff+jitter on failure.
  */
 const retryWithBackoffJitter =
-  <Args, Result>(config: ConfigArgs, action: ActionFn<Args, Result>) =>
-  (args: Args) =>
+  <FunctionArgs, Result>(
+    config: ConfigArgs,
+    action: ActionFn<FunctionArgs, Result>
+  ) =>
+  (args: FunctionArgs) =>
     invokeAction(config, action, args, 0);
 
-const invokeBuyService = (percent: number) => failWhen(percent);
+/** HTTP status codes that indicate a transient (retryable) error. */
+export const TRANSIENT_HTTP_STATUS = [
+  408, // Request Timeout
+  429, // Too Many Requests
+  500, // Internal Server Error (às vezes é transient)
+  502, // Bad Gateway
+  503, // Service Unavailable
+  504, // Gateway Timeout
+];
+
+/**
+ * Returns `true` if the given HTTP status code is considered transient.
+ * @param status - HTTP status code to check.
+ */
+const isTransientStatus = (status: number): boolean => {
+  return TRANSIENT_HTTP_STATUS.includes(status);
+};
+
+const invokeBuyService = (percent: number): Promise<string> => {
+  return failWhen(percent);
+};
 
 const invokeBuyServiceWithResult = retryWithBackoffJitter<number, string>(
-  { maxRetries: 10, minDelay: 10, maxDelay: 1_000, factor: 2, jitter: true },
+  {
+    maxRetries: 5,
+    minDelay: 10,
+    maxDelay: 1_000,
+    factor: 2,
+    jitter: true,
+    isTransientError(error) {
+      return isTransientStatus(error.code);
+    },
+  },
   invokeBuyService
 );
 
